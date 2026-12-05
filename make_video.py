@@ -4,7 +4,7 @@ from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageFont
 
 TEXT = "مرحباً! هذا أول فيديو كرتوني"
-W, H, FPS, SECS = 1280, 720, 24, 6
+W, H, FPS = 1280, 720, 24
 
 font_path = subprocess.check_output(
     ["fc-match", "-f", "%{file}", "Noto Naskh Arabic:bold"]).decode()
@@ -13,13 +13,18 @@ shown = get_display(arabic_reshaper.reshape(TEXT))
 
 asyncio.run(edge_tts.Communicate(TEXT, "ar-SA-HamedNeural").save("voice.mp3"))
 
+dur = float(subprocess.check_output([
+    "ffprobe", "-v", "error", "-show_entries", "format=duration",
+    "-of", "default=noprint_wrappers=1:nokey=1", "voice.mp3"]).decode().strip())
+FRAMES = int((dur + 0.5) * FPS)
+
 ff = subprocess.Popen([
     "ffmpeg", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
     "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
     "-i", "voice.mp3", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-    "-c:a", "aac", "-shortest", "video.mp4"], stdin=subprocess.PIPE)
+    "-c:a", "aac", "video.mp4"], stdin=subprocess.PIPE)
 
-for i in range(FPS * SECS):
+for i in range(FRAMES):
     img = Image.new("RGB", (W, H), (135, 206, 235))
     d = ImageDraw.Draw(img)
     y = 400 - abs(math.sin(i / 6)) * 120
