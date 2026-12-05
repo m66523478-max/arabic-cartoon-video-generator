@@ -5,20 +5,20 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter, features
 
 W, H, FPS = 1280, 720, 20
 VOICE = "ar-SA-HamedNeural"
-RATE = "+10%"
-PITCH = "+3Hz"
+SHIFT = 1.07  # رفع الطبقة: 1.00 بدون تغيير، 1.10 أصغر سناً بوضوح
 
+# (النص، السرعة، النبرة) لكل مشهد
 SCENES = [
-    "الساعة ثلاثة الفجر، والبيت كله نايم. وأنا الوحيد اللي صاحي، جالس في غرفتي.",
-    "وفجأة سمعت طقتين خفيفات على الباب. ثنتين بس، وبعدها سكوت.",
-    "قلت أكيد أمي قامت تشرب موية، فناديتها. وما أحد رد علي.",
-    "قمت بشويش وروحت عند الباب. وإذا الطق يرجع، بس هالمرة جاي من تحت السرير.",
-    "قلبي وقف! لأني تذكرت إني ساكن لحالي في البيت من أسبوع، وأمي مسافرة.",
-    "مسكت الجوال وشغلت الكشاف، ونزلت أطالع تحت السرير بهدوء.",
-    "ما لقيت شي، إلا ورقة قديمة مكتوب فيها بخط يرجف: لا تفتح الباب.",
-    "وفي نفس اللحظة، الباب اللي ورايا انفتح لحاله.",
-    "التفتّ بسرعة، وما شفت أحد. بس على الأرض آثار أقدام مبلولة، داخلة الغرفة وما طلعت.",
-    "ومن يومها، كل ما ضربت الساعة ثلاث، أسمع الطقتين. بس الحين عرفت إنهم مو جايين من برا.",
+    ("الساعة ثلاثة الفجر، والبيت كله نايم. وأنا الوحيد اللي صاحي، جالس في غرفتي.", "+8%", "+2Hz"),
+    ("وفجأة سمعت طقتين خفيفات على الباب. ثنتين بس، وبعدها سكوت.", "+4%", "+0Hz"),
+    ("قلت أكيد أمي قامت تشرب موية، فناديتها. وما أحد رد علي.", "+10%", "+3Hz"),
+    ("قمت بشويش وروحت عند الباب. وإذا الطق يرجع، بس هالمرة جاي من تحت السرير.", "-3%", "-2Hz"),
+    ("قلبي وقف! لأني تذكرت إني ساكن لحالي في البيت من أسبوع، وأمي مسافرة.", "+14%", "+6Hz"),
+    ("مسكت الجوال وشغلت الكشاف، ونزلت أطالع تحت السرير بهدوء.", "-4%", "-3Hz"),
+    ("ما لقيت شي، إلا ورقة قديمة مكتوب فيها بخط يرجف: لا تفتح الباب.", "-6%", "-4Hz"),
+    ("وفي نفس اللحظة، الباب اللي ورايا انفتح لحاله.", "-10%", "-5Hz"),
+    ("التفتّ بسرعة، وما شفت أحد. بس على الأرض آثار أقدام مبلولة، داخلة الغرفة وما طلعت.", "+12%", "+4Hz"),
+    ("ومن يومها، كل ما ضربت الساعة ثلاث، أسمع الطقتين. بس الحين عرفت إنهم مو جايين من برا.", "-4%", "-3Hz"),
 ]
 
 font_path = subprocess.check_output(
@@ -111,8 +111,8 @@ def draw_dynamic(img, i, sc):
 
 # ---------- الصوت ----------
 async def tts_all():
-    for k, t in enumerate(SCENES):
-        await edge_tts.Communicate(t, VOICE, rate=RATE, pitch=PITCH).save(f"s{k}.mp3")
+    for k, (t, rate, pitch) in enumerate(SCENES):
+        await edge_tts.Communicate(t, VOICE, rate=rate, pitch=pitch).save(f"s{k}.mp3")
 
 asyncio.run(tts_all())
 
@@ -123,11 +123,22 @@ def duration(f):
         "-of", "default=noprint_wrappers=1:nokey=1", f]).decode().strip())
 
 
+SR = int(24000 * SHIFT)
+TEMPO = 1.0 / SHIFT
+VOICE_FX = (
+    f"asetrate={SR},aresample=24000,atempo={TEMPO:.4f},"
+    "equalizer=f=140:width_type=q:width=1:g=2,"
+    "equalizer=f=3200:width_type=q:width=1:g=3,"
+    "acompressor=threshold=-20dB:ratio=3:attack=5:release=80,"
+    "aecho=0.8:0.85:45:0.18,"
+    "apad=pad_dur=0.7"
+)
+
 durs = []
 with open("list.txt", "w") as lst:
     for k in range(len(SCENES)):
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", f"s{k}.mp3",
-                        "-af", "apad=pad_dur=0.6", "-ar", "24000", "-ac", "1",
+                        "-af", VOICE_FX, "-ar", "24000", "-ac", "1",
                         f"s{k}.wav"], check=True)
         durs.append(duration(f"s{k}.wav"))
         lst.write(f"file 's{k}.wav'\n")
@@ -139,7 +150,7 @@ for d_ in durs:
     acc += d_
     ends.append(acc)
 FRAMES = int((acc + 1.0) * FPS)
-subs = [make_sub(t) for t in SCENES]
+subs = [make_sub(s[0]) for s in SCENES]
 
 ff = subprocess.Popen([
     "ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
