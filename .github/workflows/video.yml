@@ -1,0 +1,17 @@
+name: Make Video
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get install -y fonts-noto-core
+      - run: pip install edge-tts pillow arabic-reshaper python-bidi
+      - run: python make_video.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: video.mp4
