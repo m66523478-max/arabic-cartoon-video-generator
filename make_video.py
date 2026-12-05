@@ -5,20 +5,41 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter, features
 
 W, H, FPS = 1280, 720, 20
 VOICE = "ar-SA-HamedNeural"
-SHIFT = 1.07  # رفع الطبقة: 1.00 بدون تغيير، 1.10 أصغر سناً بوضوح
 
-# (النص، السرعة، النبرة) لكل مشهد
+# ================= إعدادات الصوت (عدّل الأرقام فقط) =================
+PITCH_HZ = 0      # الطبقة: سالب = أغلظ، موجب = أرفع (من -20 إلى +20)
+AGE = 1.07        # العمر: 1.00 أكبر سناً ... 1.12 أصغر سناً
+SHARP = 3         # الحدة: لمعان ووضوح الحروف (من 0 إلى 8)
+WARM = 2          # الدفء: عمق ونعومة (من 0 إلى 6)
+STYLE = "lively"  # الأسلوب: lively حيوي / calm هادئ / dark مرعب
+SPEED = 0         # السرعة العامة (من -10 إلى +10)
+REVERB = 0.15     # الصدى (0 = بدون، حتى 0.3)
+PAUSE = 0.6       # وقفة بين المشاهد بالثواني
+# ====================================================================
+
+# لكل نوع مشهد: (السرعة %، الطبقة Hz)
+PRESETS = {
+    "lively": {"normal": (10, 3), "calm": (5, 1), "tense": (-2, -1),
+               "shock": (16, 7), "slow": (-4, -2)},
+    "calm":   {"normal": (-2, -1), "calm": (-6, -2), "tense": (-10, -4),
+               "shock": (6, 2), "slow": (-12, -5)},
+    "dark":   {"normal": (-6, -3), "calm": (-8, -4), "tense": (-14, -6),
+               "shock": (8, 3), "slow": (-16, -7)},
+}
+MOODS = PRESETS.get(STYLE, PRESETS["lively"])
+
+# (النص، نوع المشهد)
 SCENES = [
-    ("الساعة ثلاثة الفجر، والبيت كله نايم. وأنا الوحيد اللي صاحي، جالس في غرفتي.", "+8%", "+2Hz"),
-    ("وفجأة سمعت طقتين خفيفات على الباب. ثنتين بس، وبعدها سكوت.", "+4%", "+0Hz"),
-    ("قلت أكيد أمي قامت تشرب موية، فناديتها. وما أحد رد علي.", "+10%", "+3Hz"),
-    ("قمت بشويش وروحت عند الباب. وإذا الطق يرجع، بس هالمرة جاي من تحت السرير.", "-3%", "-2Hz"),
-    ("قلبي وقف! لأني تذكرت إني ساكن لحالي في البيت من أسبوع، وأمي مسافرة.", "+14%", "+6Hz"),
-    ("مسكت الجوال وشغلت الكشاف، ونزلت أطالع تحت السرير بهدوء.", "-4%", "-3Hz"),
-    ("ما لقيت شي، إلا ورقة قديمة مكتوب فيها بخط يرجف: لا تفتح الباب.", "-6%", "-4Hz"),
-    ("وفي نفس اللحظة، الباب اللي ورايا انفتح لحاله.", "-10%", "-5Hz"),
-    ("التفتّ بسرعة، وما شفت أحد. بس على الأرض آثار أقدام مبلولة، داخلة الغرفة وما طلعت.", "+12%", "+4Hz"),
-    ("ومن يومها، كل ما ضربت الساعة ثلاث، أسمع الطقتين. بس الحين عرفت إنهم مو جايين من برا.", "-4%", "-3Hz"),
+    ("الساعة ثلاثة الفجر، والبيت كله نايم. وأنا الوحيد اللي صاحي، جالس في غرفتي.", "normal"),
+    ("وفجأة سمعت طقتين خفيفات على الباب. ثنتين بس، وبعدها سكوت.", "calm"),
+    ("قلت أكيد أمي قامت تشرب موية، فناديتها. وما أحد رد علي.", "normal"),
+    ("قمت بشويش وروحت عند الباب. وإذا الطق يرجع، بس هالمرة جاي من تحت السرير.", "tense"),
+    ("قلبي وقف! لأني تذكرت إني ساكن لحالي في البيت من أسبوع، وأمي مسافرة.", "shock"),
+    ("مسكت الجوال وشغلت الكشاف، ونزلت أطالع تحت السرير بهدوء.", "slow"),
+    ("ما لقيت شي، إلا ورقة قديمة مكتوب فيها بخط يرجف: لا تفتح الباب.", "slow"),
+    ("وفي نفس اللحظة، الباب اللي ورايا انفتح لحاله.", "tense"),
+    ("التفتّ بسرعة، وما شفت أحد. بس على الأرض آثار أقدام مبلولة، داخلة الغرفة وما طلعت.", "shock"),
+    ("ومن يومها، كل ما ضربت الساعة ثلاث، أسمع الطقتين. بس الحين عرفت إنهم مو جايين من برا.", "slow"),
 ]
 
 font_path = subprocess.check_output(
@@ -111,8 +132,13 @@ def draw_dynamic(img, i, sc):
 
 # ---------- الصوت ----------
 async def tts_all():
-    for k, (t, rate, pitch) in enumerate(SCENES):
-        await edge_tts.Communicate(t, VOICE, rate=rate, pitch=pitch).save(f"s{k}.mp3")
+    for k, (t, mood) in enumerate(SCENES):
+        rate, pitch = MOODS[mood]
+        rate = max(-50, min(50, rate + SPEED))
+        pitch = max(-50, min(50, pitch + PITCH_HZ))
+        await edge_tts.Communicate(
+            t, VOICE, rate=f"{int(rate):+d}%", pitch=f"{int(pitch):+d}Hz"
+        ).save(f"s{k}.mp3")
 
 asyncio.run(tts_all())
 
@@ -123,16 +149,19 @@ def duration(f):
         "-of", "default=noprint_wrappers=1:nokey=1", f]).decode().strip())
 
 
-SR = int(24000 * SHIFT)
-TEMPO = 1.0 / SHIFT
-VOICE_FX = (
-    f"asetrate={SR},aresample=24000,atempo={TEMPO:.4f},"
-    "equalizer=f=140:width_type=q:width=1:g=2,"
-    "equalizer=f=3200:width_type=q:width=1:g=3,"
-    "acompressor=threshold=-20dB:ratio=3:attack=5:release=80,"
-    "aecho=0.8:0.85:45:0.18,"
-    "apad=pad_dur=0.7"
-)
+SR = int(24000 * AGE)
+fx = [
+    f"asetrate={SR}", "aresample=24000", f"atempo={1.0 / AGE:.4f}",
+    f"equalizer=f=160:width_type=q:width=1:g={WARM}",
+    f"equalizer=f=6500:width_type=q:width=1:g={-WARM * 0.8:.1f}",
+    f"equalizer=f=3500:width_type=q:width=1:g={SHARP}",
+    "acompressor=threshold=-20dB:ratio=3:attack=5:release=80",
+]
+if REVERB > 0:
+    fx.append(f"aecho=0.8:0.85:45:{REVERB}")
+fx.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+fx.append(f"apad=pad_dur={PAUSE}")
+VOICE_FX = ",".join(fx)
 
 durs = []
 with open("list.txt", "w") as lst:
