@@ -1,7 +1,7 @@
 import asyncio, subprocess, math
 import edge_tts, arabic_reshaper
 from bidi.algorithm import get_display
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
 
 TEXT = "مرحباً! هذا أول فيديو كرتوني"
 W, H, FPS = 1280, 720, 24
@@ -9,7 +9,13 @@ W, H, FPS = 1280, 720, 24
 font_path = subprocess.check_output(
     ["fc-match", "-f", "%{file}", "Noto Naskh Arabic:bold"]).decode()
 font = ImageFont.truetype(font_path, 70)
-shown = get_display(arabic_reshaper.reshape(TEXT))
+
+if features.check("raqm"):
+    shown = TEXT
+    text_args = {"direction": "rtl", "language": "ar"}
+else:
+    shown = get_display(arabic_reshaper.reshape(TEXT))
+    text_args = {}
 
 asyncio.run(edge_tts.Communicate(TEXT, "ar-SA-HamedNeural").save("voice.mp3"))
 
@@ -32,7 +38,7 @@ for i in range(FRAMES):
     d.ellipse((590, y - 40, 615, y - 10), fill="black")
     d.ellipse((665, y - 40, 690, y - 10), fill="black")
     d.arc((595, y - 20, 685, y + 60), 20, 160, fill="black", width=6)
-    d.text((W // 2, 130), shown, font=font, fill="white", anchor="mm")
+    d.text((W // 2, 130), shown, font=font, fill="white", anchor="mm", **text_args)
     ff.stdin.write(img.tobytes())
 
 ff.stdin.close()
