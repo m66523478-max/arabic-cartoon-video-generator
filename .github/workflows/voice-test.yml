@@ -1,0 +1,37 @@
+name: Voice Test
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: النص (يفضل مع التشكيل)
+        required: true
+        default: مَرْحَبًا، هَذَا اخْتِبَارُ الصَّوْت. قُلْتُ أَكِيدٌ أُمِّي قَامَتْ تَشْرَبُ مُوِيَة
+      voices:
+        description: الاصوات مفصولة بفاصلة
+        required: true
+        default: ar-SA-HamedNeural,ar-KW-FahedNeural,ar-AE-HamdanNeural,ar-QA-MoazNeural
+      rate:
+        description: السرعة من -50 الى 50
+        default: "0"
+      pitch:
+        description: الطبقة من -50 الى 50
+        default: "0"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install edge-tts
+      - run: python voice_test.py
+        env:
+          TEXT: ${{ inputs.text }}
+          VOICES: ${{ inputs.voices }}
+          RATE: ${{ inputs.rate }}
+          PITCH: ${{ inputs.pitch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-test
+          path: test_*.mp3
