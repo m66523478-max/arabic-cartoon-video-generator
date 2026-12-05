@@ -8,12 +8,12 @@ VOICE = "ar-SA-HamedNeural"
 
 # ================= إعدادات الصوت (عدّل الأرقام فقط) =================
 PITCH_HZ = 0      # الطبقة: سالب = أغلظ، موجب = أرفع (من -20 إلى +20)
-AGE = 1.07        # العمر: 1.00 أكبر سناً ... 1.12 أصغر سناً
-SHARP = 3         # الحدة: لمعان ووضوح الحروف (من 0 إلى 8)
-WARM = 2          # الدفء: عمق ونعومة (من 0 إلى 6)
+AGE = 0.95        # العمر: 0.95 أكبر سناً ... 1.15 أصغر سناً
+SHARP = 8         # الحدة: لمعان ووضوح الحروف (من 0 إلى 8)
+WARM = 6          # الدفء: عمق ونعومة (من 0 إلى 6)
 STYLE = "lively"  # الأسلوب: lively حيوي / calm هادئ / dark مرعب
 SPEED = 0         # السرعة العامة (من -10 إلى +10)
-REVERB = 0.15     # الصدى (0 = بدون، حتى 0.3)
+REVERB = 0.10     # الصدى (0 = بدون، حتى 0.3)
 PAUSE = 0.6       # وقفة بين المشاهد بالثواني
 # ====================================================================
 
@@ -103,104 +103,3 @@ bd.rectangle((590, 240, 620, 300), fill=(4, 4, 8))
 bd.line((200, 560, 205, 330), fill=(3, 3, 6), width=14)
 for (x1, y1, x2, y2) in [(205, 400, 120, 330), (204, 370, 290, 300),
                          (203, 340, 150, 270), (205, 350, 250, 260),
-                         (120, 330, 90, 290), (290, 300, 330, 310)]:
-    bd.line((x1, y1, x2, y2), fill=(3, 3, 6), width=6)
-
-fog = Image.new("RGBA", (2 * W, H), (0, 0, 0, 0))
-fd = ImageDraw.Draw(fog)
-for _ in range(14):
-    x, y = random.randint(0, 2 * W), random.randint(470, 640)
-    rx, ry = random.randint(180, 360), random.randint(30, 60)
-    fd.ellipse((x - rx, y - ry, x + rx, y + ry), fill=(170, 175, 190, 60))
-fog = fog.filter(ImageFilter.GaussianBlur(35))
-
-
-def draw_dynamic(img, i, sc):
-    d = ImageDraw.Draw(img)
-    flick = 0.55 + 0.45 * math.sin(i / 5.0) * math.sin(i / 13.0)
-    if random.random() < 0.04:
-        flick = 0.1
-    c = (int(230 * flick), int(170 * flick), int(60 * flick))
-    d.rectangle((470, 400, 520, 460), fill=c)
-    d.line((495, 400, 495, 460), fill=(4, 4, 8), width=3)
-    d.line((470, 430, 520, 430), fill=(4, 4, 8), width=3)
-    if sc >= 5:
-        g = int(150 + 100 * math.sin(i / 9) ** 2)
-        d.ellipse((315, 465, 327, 475), fill=(g, 0, 0))
-        d.ellipse((342, 465, 354, 475), fill=(g, 0, 0))
-
-
-# ---------- الصوت ----------
-async def tts_all():
-    for k, (t, mood) in enumerate(SCENES):
-        rate, pitch = MOODS[mood]
-        rate = max(-50, min(50, rate + SPEED))
-        pitch = max(-50, min(50, pitch + PITCH_HZ))
-        await edge_tts.Communicate(
-            t, VOICE, rate=f"{int(rate):+d}%", pitch=f"{int(pitch):+d}Hz"
-        ).save(f"s{k}.mp3")
-
-asyncio.run(tts_all())
-
-
-def duration(f):
-    return float(subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", f]).decode().strip())
-
-
-SR = int(24000 * AGE)
-fx = [
-    f"asetrate={SR}", "aresample=24000", f"atempo={1.0 / AGE:.4f}",
-    f"equalizer=f=160:width_type=q:width=1:g={WARM}",
-    f"equalizer=f=6500:width_type=q:width=1:g={-WARM * 0.8:.1f}",
-    f"equalizer=f=3500:width_type=q:width=1:g={SHARP}",
-    "acompressor=threshold=-20dB:ratio=3:attack=5:release=80",
-]
-if REVERB > 0:
-    fx.append(f"aecho=0.8:0.85:45:{REVERB}")
-fx.append("loudnorm=I=-16:TP=-1.5:LRA=11")
-fx.append(f"apad=pad_dur={PAUSE}")
-VOICE_FX = ",".join(fx)
-
-durs = []
-with open("list.txt", "w") as lst:
-    for k in range(len(SCENES)):
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", f"s{k}.mp3",
-                        "-af", VOICE_FX, "-ar", "24000", "-ac", "1",
-                        f"s{k}.wav"], check=True)
-        durs.append(duration(f"s{k}.wav"))
-        lst.write(f"file 's{k}.wav'\n")
-subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
-                "-i", "list.txt", "-c", "copy", "all.wav"], check=True)
-
-ends, acc = [], 0.0
-for d_ in durs:
-    acc += d_
-    ends.append(acc)
-FRAMES = int((acc + 1.0) * FPS)
-subs = [make_sub(s[0]) for s in SCENES]
-
-ff = subprocess.Popen([
-    "ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-    "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", "all.wav",
-    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
-    "-movflags", "+faststart", "video.mp4"], stdin=subprocess.PIPE)
-
-black = Image.new("RGB", (W, H))
-for i in range(FRAMES):
-    t = i / FPS
-    sc = next((k for k, e in enumerate(ends) if t < e), len(SCENES) - 1)
-    frame = base.copy()
-    draw_dynamic(frame, i, sc)
-    off = int(640 + 640 * math.sin(i / 200))
-    frame.paste(fog.crop((off, 0, off + W, H)), (0, 0), fog.crop((off, 0, off + W, H)))
-    if t < acc:
-        frame.paste(subs[sc], (0, 0), subs[sc])
-    a = min(1.0, i / 20, (FRAMES - i) / 30)
-    if a < 1.0:
-        frame = Image.blend(black, frame, max(a, 0.0))
-    ff.stdin.write(frame.tobytes())
-
-ff.stdin.close()
-ff.wait()
